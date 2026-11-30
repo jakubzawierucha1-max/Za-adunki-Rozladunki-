@@ -15,9 +15,9 @@
   .load { background: #1e8e3e; }
   .unload { background: #d9480f; }
   .btn:active { opacity: .7; }
-  #status { min-height: 22px; font-size: 14px; color: #555; margin-bottom: 12px; }
+  #status { min-height: 40px; font-size: 15px; color: #333; margin-bottom: 12px; font-weight: 600; }
   .toolbar { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
-  input[type=month] { flex: 1; padding: 10px; font-size: 16px; border-radius: 10px; border: 1px solid #ccc; }
+  select { flex: 1; padding: 10px; font-size: 16px; border-radius: 10px; border: 1px solid #ccc; background: #fff; }
   .small { border: 0; border-radius: 10px; padding: 11px 14px; font-size: 16px; background: #0a58ca; color: #fff; }
   table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; font-size: 15px; }
   th, td { padding: 10px 6px; text-align: left; border-bottom: 1px solid #eee; }
@@ -27,104 +27,98 @@
 </head>
 <body>
   <h1>Załadunki i rozładunki</h1>
+
   <div class="buttons">
-    <button class="btn load" onclick="addEntry('Załadunek')">Załadunek</button>
-    <button class="btn unload" onclick="addEntry('Rozładunek')">Rozładunek</button>
+    <button class="btn load" id="btnLoad">Załadunek</button>
+    <button class="btn unload" id="btnUnload">Rozładunek</button>
   </div>
-  <div id="status"></div>
+  <div id="status">Gotowe. Wersja 2.</div>
+
   <div class="toolbar">
-    <input type="month" id="month" onchange="render()">
-    <button class="small" onclick="exportExcel()">Eksport do Excela</button>
+    <select id="month"></select>
+    <button class="small" id="btnExport">Eksport do Excela</button>
   </div>
+
   <table>
     <thead><tr><th>Data</th><th>Godzina</th><th>Kraj</th><th>Typ</th><th></th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
 
 <script>
-const KEY = 'zaladunki_v1';
-const load = () => JSON.parse(localStorage.getItem(KEY) || '[]');
-const save = (d) => localStorage.setItem(KEY, JSON.stringify(d));
-const pad = (n) => String(n).padStart(2, '0');
-const setStatus = (t) => document.getElementById('status').textContent = t;
+var KEY = 'zaladunki_v1';
+var memoryStore = [];
+
+function setStatus(t) { document.getElementById('status').textContent = t; }
+function pad(n) { return String(n).length < 2 ? '0' + n : String(n); }
+
+function loadData() {
+  try { return JSON.parse(localStorage.getItem(KEY) || '[]'); }
+  catch (e) { return memoryStore; }
+}
+function saveData(d) {
+  memoryStore = d;
+  try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) {}
+}
+
+function currentMonthStr() {
+  var n = new Date();
+  return n.getFullYear() + '-' + pad(n.getMonth() + 1);
+}
+
+function fillMonths() {
+  var sel = document.getElementById('month');
+  var names = ['styczeń','luty','marzec','kwiecień','maj','czerwiec','lipiec','sierpień','wrzesień','październik','listopad','grudzień'];
+  var n = new Date();
+  sel.innerHTML = '';
+  for (var i = 0; i < 12; i++) {
+    var d = new Date(n.getFullYear(), n.getMonth() - i, 1);
+    var val = d.getFullYear() + '-' + pad(d.getMonth() + 1);
+    var o = document.createElement('option');
+    o.value = val;
+    o.textContent = names[d.getMonth()] + ' ' + d.getFullYear();
+    sel.appendChild(o);
+  }
+  sel.onchange = render;
+}
 
 function getPosition() {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) return reject(new Error('Brak GPS'));
+  return new Promise(function (resolve, reject) {
+    if (!navigator.geolocation) { reject(new Error('Brak obsługi GPS')); return; }
     navigator.geolocation.getCurrentPosition(resolve, reject,
-      { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+      { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
   });
 }
 
-async function getCountry(lat, lon) {
-  const url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat +
-              '&longitude=' + lon + '&localityLanguage=pl';
-  const r = await fetch(url);
-  if (!r.ok) throw new Error('Błąd geokodowania');
-  const j = await r.json();
-  return j.countryName || '';
+function getCountry(lat, lon) {
+  var url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat +
+            '&longitude=' + lon + '&localityLanguage=pl';
+  return fetch(url).then(function (r) {
+    if (!r.ok) throw new Error('Błąd usługi kraju');
+    return r.json();
+  }).then(function (j) { return j.countryName || ''; });
 }
 
-async function addEntry(type) {
-  const now = new Date();
-  const entry = {
+function addEntry(type) {
+  var now = new Date();
+  var entry = {
     id: now.getTime(),
     date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()),
     time: pad(now.getHours()) + ':' + pad(now.getMinutes()),
     country: '',
     type: type
   };
-  setStatus('Pobieram lokalizację...');
-  try {
-    const pos = await getPosition();
-    entry.country = await getCountry(pos.coords.latitude, pos.coords.longitude);
-    setStatus('Zapisano: ' + type + ', ' + entry.country);
-  } catch (e) {
-    entry.country = 'brak';
-    setStatus('Zapisano bez kraju (brak GPS lub internetu). Możesz poprawić ręcznie.');
+  setStatus('Pobieram lokalizację... (zezwól, jeśli telefon zapyta)');
+
+  function finish(msg) {
+    var d = loadData(); d.push(entry); saveData(d);
+    document.getElementById('month').value = entry.date.slice(0, 7);
+    render();
+    setStatus(msg);
   }
-  const d = load(); d.push(entry); save(d);
-  document.getElementById('month').value = entry.date.slice(0, 7);
-  render();
-}
 
-function del(id) {
-  if (!confirm('Usunąć wpis?')) return;
-  save(load().filter(e => e.id !== id));
-  render();
-}
-
-function editCountry(id) {
-  const d = load(); const e = d.find(x => x.id === id);
-  const v = prompt('Kraj:', e.country);
-  if (v !== null) { e.country = v; save(d); render(); }
-}
-
-function monthEntries() {
-  const m = document.getElementById('month').value;
-  return load().filter(e => e.date.startsWith(m)).sort((a, b) => a.id - b.id);
-}
-
-function render() {
-  const tb = document.getElementById('rows');
-  tb.innerHTML = '';
-  monthEntries().forEach(e => {
-    const tr = document.createElement('tr');
-    tr.innerHTML = '<td>' + e.date + '</td><td>' + e.time + '</td><td onclick="editCountry(' + e.id + ')">' +
-      e.country + '</td><td>' + e.type + '</td><td><button onclick="del(' + e.id + ')">✕</button></td>';
-    tb.appendChild(tr);
-  });
-}
-
-function exportExcel() {
-  const rows = monthEntries();
-  if (!rows.length) { alert('Brak wpisów w tym miesiącu.'); return; }
-  let t = '<html><head><meta charset="UTF-8"></head><body><table border="1">' +
-          '<tr><th>Data</th><th>Godzina</th><th>Kraj</th><th>Typ</th></tr>';
-  rows.forEach(e => {
-    t += '<tr><td>' + e.date + '</td><td>' + e.time + '</td><td>' + e.country + '</td><td>' + e.type + '</td></tr>';
-  });
-  t += '</table></body></html>';
-  const blob = new Blob(['\ufeff' + t], { type: 'application/vnd.ms-excel;charset=utf-8' });
-  const file = new File([blob], 'zaladunki-' + document.getElementById('month').value + '.xls', { type: blob.type });
-  if (navigator.canShare && navigator.canSh
+  getPosition().then(function (pos) {
+    setStatus('Mam pozycję, ustalam kraj...');
+    return getCountry(pos.coords.latitude, pos.coords.longitude);
+  }).then(function (country) {
+    entry.country = country || 'brak';
+    finish('Zapisano: ' + type + ', ' + ent
