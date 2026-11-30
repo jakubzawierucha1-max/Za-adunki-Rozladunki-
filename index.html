@@ -8,207 +8,434 @@
 <title>Załadunki i rozładunki</title>
 <style>
   * { box-sizing: border-box; }
-  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 16px; background: #f2f2f7; color: #111; }
+  body {
+    font-family: -apple-system, system-ui, sans-serif;
+    margin: 0;
+    padding: 16px;
+    background: #f2f2f7;
+    color: #111;
+  }
   h1 { font-size: 20px; margin: 0 0 12px; }
-  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
-  .btn { border: 0; border-radius: 16px; padding: 28px 8px; font-size: 20px; font-weight: 700; color: #fff; }
+  .buttons {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin-bottom: 10px;
+  }
+  .btn {
+    border: 0;
+    border-radius: 16px;
+    padding: 26px 8px;
+    font-size: 19px;
+    font-weight: 700;
+    color: #fff;
+  }
   .load { background: #1e8e3e; }
   .unload { background: #d9480f; }
   .btn:active { opacity: .7; }
-  #status { min-height: 40px; font-size: 15px; color: #333; margin-bottom: 12px; font-weight: 600; }
-  .toolbar { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
-  select { flex: 1; padding: 10px; font-size: 16px; border-radius: 10px; border: 1px solid #ccc; background: #fff; }
-  .small { border: 0; border-radius: 10px; padding: 11px 14px; font-size: 16px; background: #0a58ca; color: #fff; }
-  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; font-size: 15px; }
-  th, td { padding: 10px 6px; text-align: left; border-bottom: 1px solid #eee; }
-  th { background: #e5e5ea; }
-  td button { border: 0; background: none; color: #c00; font-size: 18px; }
+  .manual-btn {
+    width: 100%;
+    border: 0;
+    border-radius: 12px;
+    padding: 14px;
+    font-size: 16px;
+    font-weight: 600;
+    background: #5856d6;
+    color: #fff;
+    margin-bottom: 12px;
+  }
+  #status {
+    min-height: 22px;
+    font-size: 14px;
+    color: #555;
+    margin-bottom: 12px;
+  }
+  .toolbar {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 12px;
+    align-items: center;
+  }
+  input[type=month] {
+    flex: 1;
+    padding: 10px;
+    font-size: 16px;
+    border-radius: 10px;
+    border: 1px solid #ccc;
+    background: #fff;
+  }
+  .small {
+    border: 0;
+    border-radius: 10px;
+    padding: 11px 14px;
+    font-size: 15px;
+    background: #0a58ca;
+    color: #fff;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: #fff;
+    border-radius: 12px;
+    overflow: hidden;
+    font-size: 14px;
+  }
+  th, td {
+    padding: 10px 6px;
+    text-align: left;
+    border-bottom: 1px solid #eee;
+  }
+  th { background: #e5e5ea; font-weight: 600; }
+  td.actions {
+    white-space: nowrap;
+    width: 70px;
+  }
+  td.actions button {
+    border: 0;
+    background: none;
+    font-size: 16px;
+    padding: 4px 6px;
+    cursor: pointer;
+  }
+  .edit-btn { color: #0a58ca; }
+  .del-btn { color: #c00; }
+
+  /* Modal / formularz */
+  .overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.45);
+    z-index: 100;
+    align-items: flex-end;
+    justify-content: center;
+  }
+  .overlay.show { display: flex; }
+  .modal {
+    background: #fff;
+    width: 100%;
+    max-width: 480px;
+    border-radius: 18px 18px 0 0;
+    padding: 20px 16px 28px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+  .modal h2 {
+    margin: 0 0 16px;
+    font-size: 18px;
+  }
+  .form-row {
+    margin-bottom: 12px;
+  }
+  .form-row label {
+    display: block;
+    font-size: 13px;
+    color: #555;
+    margin-bottom: 4px;
+  }
+  .form-row input,
+  .form-row select {
+    width: 100%;
+    padding: 11px 12px;
+    font-size: 16px;
+    border: 1px solid #ccc;
+    border-radius: 10px;
+    background: #fff;
+  }
+  .form-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 18px;
+  }
+  .form-actions button {
+    border: 0;
+    border-radius: 12px;
+    padding: 14px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .btn-cancel { background: #e5e5ea; color: #111; }
+  .btn-save { background: #1e8e3e; color: #fff; }
 </style>
 </head>
 <body>
   <h1>Załadunki i rozładunki</h1>
 
   <div class="buttons">
-    <button class="btn load" id="btnLoad">Załadunek</button>
-    <button class="btn unload" id="btnUnload">Rozładunek</button>
+    <button class="btn load" onclick="addEntry('Załadunek')">Załadunek</button>
+    <button class="btn unload" onclick="addEntry('Rozładunek')">Rozładunek</button>
   </div>
-  <div id="status">Gotowe. Wersja 2.</div>
+
+  <button class="manual-btn" onclick="openForm()">+ Dodaj ręcznie</button>
+
+  <div id="status">Gotowe. Wersja 3.</div>
 
   <div class="toolbar">
-    <select id="month"></select>
-    <button class="small" id="btnExport">Eksport do Excela</button>
+    <input type="month" id="month" onchange="render()">
+    <button class="small" onclick="exportExcel()">Eksport CSV</button>
   </div>
 
   <table>
-    <thead><tr><th>Data</th><th>Godzina</th><th>Kraj</th><th>Typ</th><th></th></tr></thead>
+    <thead>
+      <tr>
+        <th>Data</th>
+        <th>Godzina</th>
+        <th>Kraj</th>
+        <th>Typ</th>
+        <th></th>
+      </tr>
+    </thead>
     <tbody id="rows"></tbody>
   </table>
 
+  <!-- Formularz dodawania / edycji -->
+  <div class="overlay" id="overlay">
+    <div class="modal">
+      <h2 id="formTitle">Dodaj wpis ręcznie</h2>
+
+      <div class="form-row">
+        <label>Data</label>
+        <input type="date" id="fDate">
+      </div>
+      <div class="form-row">
+        <label>Godzina</label>
+        <input type="time" id="fTime">
+      </div>
+      <div class="form-row">
+        <label>Kraj</label>
+        <input type="text" id="fCountry" placeholder="np. Polska, Niemcy...">
+      </div>
+      <div class="form-row">
+        <label>Typ</label>
+        <select id="fType">
+          <option value="Załadunek">Załadunek</option>
+          <option value="Rozładunek">Rozładunek</option>
+        </select>
+      </div>
+
+      <div class="form-actions">
+        <button class="btn-cancel" onclick="closeForm()">Anuluj</button>
+        <button class="btn-save" onclick="saveForm()">Zapisz</button>
+      </div>
+    </div>
+  </div>
+
 <script>
-var KEY = 'zaladunki_v1';
-var memoryStore = [];
+const KEY = 'zaladunki_v1';
+const load = () => JSON.parse(localStorage.getItem(KEY) || '[]');
+const save = (d) => localStorage.setItem(KEY, JSON.stringify(d));
+const pad = (n) => String(n).padStart(2, '0');
+const setStatus = (t) => document.getElementById('status').textContent = t;
 
-function setStatus(t) { document.getElementById('status').textContent = t; }
-function pad(n) { return String(n).length < 2 ? '0' + n : String(n); }
-
-function loadData() {
-  try { return JSON.parse(localStorage.getItem(KEY) || '[]'); }
-  catch (e) { return memoryStore; }
-}
-function saveData(d) {
-  memoryStore = d;
-  try { localStorage.setItem(KEY, JSON.stringify(d)); } catch (e) {}
-}
-
-function currentMonthStr() {
-  var n = new Date();
-  return n.getFullYear() + '-' + pad(n.getMonth() + 1);
-}
-
-function fillMonths() {
-  var sel = document.getElementById('month');
-  var names = ['styczeń','luty','marzec','kwiecień','maj','czerwiec','lipiec','sierpień','wrzesień','październik','listopad','grudzień'];
-  var n = new Date();
-  sel.innerHTML = '';
-  for (var i = 0; i < 12; i++) {
-    var d = new Date(n.getFullYear(), n.getMonth() - i, 1);
-    var val = d.getFullYear() + '-' + pad(d.getMonth() + 1);
-    var o = document.createElement('option');
-    o.value = val;
-    o.textContent = names[d.getMonth()] + ' ' + d.getFullYear();
-    sel.appendChild(o);
-  }
-  sel.onchange = render;
-}
+let editingId = null; // null = nowy wpis, liczba = edycja
 
 function getPosition() {
-  return new Promise(function (resolve, reject) {
-    if (!navigator.geolocation) { reject(new Error('Brak obsługi GPS')); return; }
-    navigator.geolocation.getCurrentPosition(resolve, reject,
-      { enableHighAccuracy: false, timeout: 15000, maximumAge: 600000 });
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('Brak GPS'));
+    navigator.geolocation.getCurrentPosition(resolve, reject, {
+      enableHighAccuracy: false,
+      timeout: 10000,
+      maximumAge: 600000
+    });
   });
 }
 
-function getCountry(lat, lon) {
-  var url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat +
-            '&longitude=' + lon + '&localityLanguage=pl';
-  return fetch(url).then(function (r) {
-    if (!r.ok) throw new Error('Błąd usługi kraju');
-    return r.json();
-  }).then(function (j) { return j.countryName || ''; });
+async function getCountry(lat, lon) {
+  const url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat +
+              '&longitude=' + lon + '&localityLanguage=pl';
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('Błąd geokodowania');
+  const j = await r.json();
+  return j.countryName || '';
 }
 
-function addEntry(type) {
-  var now = new Date();
-  var entry = {
+async function addEntry(type) {
+  const now = new Date();
+  const entry = {
     id: now.getTime(),
     date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()),
     time: pad(now.getHours()) + ':' + pad(now.getMinutes()),
     country: '',
     type: type
   };
-  setStatus('Pobieram lokalizację... (zezwól, jeśli telefon zapyta)');
 
-  function finish(msg) {
-    var d = loadData(); d.push(entry); saveData(d);
-    document.getElementById('month').value = entry.date.slice(0, 7);
-    render();
-    setStatus(msg);
+  setStatus('Pobieram lokalizację...');
+  try {
+    const pos = await getPosition();
+    entry.country = await getCountry(pos.coords.latitude, pos.coords.longitude) || 'brak';
+    setStatus('Zapisano: ' + type + ', ' + entry.country);
+  } catch (e) {
+    entry.country = 'brak';
+    setStatus('Zapisano bez kraju (brak GPS lub internetu). Możesz edytować ręcznie.');
   }
 
-  getPosition().then(function (pos) {
-    setStatus('Mam pozycję, ustalam kraj...');
-    return getCountry(pos.coords.latitude, pos.coords.longitude);
-  }).then(function (country) {
-    entry.country = country || 'brak';
-       finish('Zapisano: ' + type + ', ' + entry.country);
-  }).catch(function (err) {
-    entry.country = 'brak';
-    var why = (err && err.code === 1) ? 'brak zgody na lokalizację' :
-              (err && err.message) ? err.message : 'nieznany błąd';
-    finish('Zapisano bez kraju (' + why + '). Dotknij pola Kraj w tabeli, żeby poprawić.');
-  });
+  const d = load();
+  d.push(entry);
+  save(d);
+  document.getElementById('month').value = entry.date.slice(0, 7);
+  render();
+}
+
+function openForm(id = null) {
+  editingId = id;
+  const title = document.getElementById('formTitle');
+  const fDate = document.getElementById('fDate');
+  const fTime = document.getElementById('fTime');
+  const fCountry = document.getElementById('fCountry');
+  const fType = document.getElementById('fType');
+
+  if (id) {
+    // Edycja istniejącego
+    title.textContent = 'Edytuj wpis';
+    const e = load().find(x => x.id === id);
+    if (!e) return;
+    fDate.value = e.date;
+    fTime.value = e.time;
+    fCountry.value = e.country === 'brak' ? '' : e.country;
+    fType.value = e.type;
+  } else {
+    // Nowy ręczny
+    title.textContent = 'Dodaj wpis ręcznie';
+    const now = new Date();
+    fDate.value = now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate());
+    fTime.value = pad(now.getHours()) + ':' + pad(now.getMinutes());
+    fCountry.value = '';
+    fType.value = 'Załadunek';
+  }
+
+  document.getElementById('overlay').classList.add('show');
+}
+
+function closeForm() {
+  document.getElementById('overlay').classList.remove('show');
+  editingId = null;
+}
+
+function saveForm() {
+  const date = document.getElementById('fDate').value;
+  const time = document.getElementById('fTime').value;
+  const country = document.getElementById('fCountry').value.trim() || 'brak';
+  const type = document.getElementById('fType').value;
+
+  if (!date || !time) {
+    alert('Podaj datę i godzinę.');
+    return;
+  }
+
+  const d = load();
+
+  if (editingId) {
+    // Aktualizacja
+    const e = d.find(x => x.id === editingId);
+    if (e) {
+      e.date = date;
+      e.time = time;
+      e.country = country;
+      e.type = type;
+    }
+    setStatus('Zaktualizowano wpis');
+  } else {
+    // Nowy
+    d.push({
+      id: Date.now(),
+      date,
+      time,
+      country,
+      type
+    });
+    setStatus('Dodano wpis ręcznie');
+  }
+
+  save(d);
+  document.getElementById('month').value = date.slice(0, 7);
+  closeForm();
+  render();
 }
 
 function del(id) {
   if (!confirm('Usunąć wpis?')) return;
-  saveData(loadData().filter(function (e) { return e.id !== id; }));
+  save(load().filter(e => e.id !== id));
+  setStatus('Usunięto wpis');
   render();
 }
 
-function editCountry(id) {
-  var d = loadData();
-  var e = d.filter(function (x) { return x.id === id; })[0];
-  if (!e) return;
-  var v = prompt('Kraj:', e.country);
-  if (v !== null) { e.country = v; saveData(d); render(); }
-}
-
 function monthEntries() {
-  var m = document.getElementById('month').value || currentMonthStr();
-  return loadData().filter(function (e) { return e.date.indexOf(m) === 0; })
-                   .sort(function (a, b) { return a.id - b.id; });
+  const m = document.getElementById('month').value;
+  if (!m) return [];
+  return load()
+    .filter(e => e.date.startsWith(m))
+    .sort((a, b) => a.id - b.id);
 }
 
 function render() {
-  var tb = document.getElementById('rows');
+  const tb = document.getElementById('rows');
   tb.innerHTML = '';
-  monthEntries().forEach(function (e) {
-    var tr = document.createElement('tr');
-    var cells = [e.date, e.time, e.country, e.type];
-    cells.forEach(function (c, i) {
-      var td = document.createElement('td');
-      td.textContent = c;
-      if (i === 2) td.onclick = function () { editCountry(e.id); };
-      tr.appendChild(td);
-    });
-    var tdDel = document.createElement('td');
-    var b = document.createElement('button');
-    b.textContent = '✕';
-    b.onclick = function () { del(e.id); };
-    tdDel.appendChild(b);
-    tr.appendChild(tdDel);
+  monthEntries().forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td>${e.date}</td>
+      <td>${e.time}</td>
+      <td>${e.country}</td>
+      <td>${e.type}</td>
+      <td class="actions">
+        <button class="edit-btn" onclick="openForm(${e.id})" title="Edytuj">✎</button>
+        <button class="del-btn" onclick="del(${e.id})" title="Usuń">✕</button>
+      </td>`;
     tb.appendChild(tr);
   });
 }
 
 function exportExcel() {
-  var rows = monthEntries();
-  if (!rows.length) { alert('Brak wpisów w tym miesiącu.'); return; }
-  var t = '<html><head><meta charset="UTF-8"></head><body><table border="1">' +
-          '<tr><th>Data</th><th>Godzina</th><th>Kraj</th><th>Typ</th></tr>';
-  rows.forEach(function (e) {
-    t += '<tr><td>' + e.date + '</td><td>' + e.time + '</td><td>' + e.country + '</td><td>' + e.type + '</td></tr>';
+  const rows = monthEntries();
+  if (!rows.length) {
+    alert('Brak wpisów w tym miesiącu.');
+    return;
+  }
+
+  let csv = 'Data;Godzina;Kraj;Typ\n';
+  rows.forEach(e => {
+    const country = (e.country || '').replace(/"/g, '""');
+    csv += [e.date, e.time, `"${country}"`, e.type].join(';') + '\n';
   });
-  t += '</table></body></html>';
-  var name = 'zaladunki-' + document.getElementById('month').value + '.xls';
-  var blob = new Blob(['\ufeff' + t], { type: 'application/vnd.ms-excel;charset=utf-8' });
+
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const name = 'zaladunki-' + document.getElementById('month').value + '.csv';
+
+  // Próba Web Share (lepsze na telefonach)
   try {
-    var file = new File([blob], name, { type: blob.type });
+    const file = new File([blob], name, { type: 'text/csv' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: 'Załadunki' }).catch(function () {});
+      navigator.share({
+        files: [file],
+        title: 'Załadunki',
+        text: 'Eksport załadunków i rozładunków'
+      }).catch(() => downloadBlob(blob, name));
       return;
     }
   } catch (e) {}
-  var a = document.createElement('a');
+
+  downloadBlob(blob, name);
+}
+
+function downloadBlob(blob, name) {
+  const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  setStatus('Wyeksportowano: ' + name);
 }
 
-window.onerror = function (msg) { setStatus('Błąd: ' + msg); };
-
-try {
-  fillMonths();
-  document.getElementById('btnLoad').addEventListener('click', function () { addEntry('Załadunek'); });
-  document.getElementById('btnUnload').addEventListener('click', function () { addEntry('Rozładunek'); });
-  document.getElementById('btnExport').addEventListener('click', exportExcel);
+// Start
+(function init() {
+  const monthInput = document.getElementById('month');
+  const now = new Date();
+  monthInput.value = now.getFullYear() + '-' + pad(now.getMonth() + 1);
   render();
-} catch (e) {
-  setStatus('Błąd startu: ' + e.message);
-}
+})();
 </script>
 </body>
 </html>
