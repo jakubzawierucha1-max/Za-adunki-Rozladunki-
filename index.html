@@ -56,8 +56,11 @@
     margin-bottom: 12px;
     align-items: center;
   }
-  input[type=month] {
-    flex: 1;
+  .toolbar { flex-wrap: wrap; }
+  .range { display: flex; flex-direction: column; flex: 1; min-width: 130px; font-size: 12px; color: #555; gap: 3px; }
+  input[type=date] {
+    width: 100%;
+    box-sizing: border-box;
     padding: 10px;
     font-size: 16px;
     border-radius: 10px;
@@ -172,8 +175,13 @@
   <div id="status">Gotowe. Wersja 3.</div>
 
   <div class="toolbar">
-    <input type="month" id="month" onchange="render()">
-    <button class="small" onclick="exportExcel()">Eksport CSV</button>
+    <label class="range">Od
+      <input type="date" id="dateFrom" onchange="onRangeChange()">
+    </label>
+    <label class="range">Do
+      <input type="date" id="dateTo" onchange="onRangeChange()">
+    </label>
+    <button class="small" onclick="exportExcel()">Eksport Excel</button>
   </div>
 
   <table>
@@ -273,7 +281,7 @@ async function addEntry(type) {
   const d = load();
   d.push(entry);
   save(d);
-  document.getElementById('month').value = entry.date.slice(0, 7);
+  ensureInRange(entry.date);
   render();
 }
 
@@ -348,7 +356,7 @@ function saveForm() {
   }
 
   save(d);
-  document.getElementById('month').value = date.slice(0, 7);
+  ensureInRange(date);
   closeForm();
   render();
 }
@@ -360,18 +368,33 @@ function del(id) {
   render();
 }
 
-function monthEntries() {
-  const m = document.getElementById('month').value;
-  if (!m) return [];
+function rangeEntries() {
+  const from = document.getElementById('dateFrom').value;
+  const to = document.getElementById('dateTo').value;
   return load()
-    .filter(e => e.date.startsWith(m))
-    .sort((a, b) => a.id - b.id);
+    .filter(e => (!from || e.date >= from) && (!to || e.date <= to))
+    .sort((a, b) => (a.date + ' ' + a.time).localeCompare(b.date + ' ' + b.time) || a.id - b.id);
+}
+
+function onRangeChange() {
+  const f = document.getElementById('dateFrom');
+  const t = document.getElementById('dateTo');
+  // jeśli "Od" jest później niż "Do", wyrównaj drugie pole
+  if (f.value && t.value && f.value > t.value) t.value = f.value;
+  render();
+}
+
+function ensureInRange(date) {
+  const f = document.getElementById('dateFrom');
+  const t = document.getElementById('dateTo');
+  if (!f.value || date < f.value) f.value = date;
+  if (!t.value || date > t.value) t.value = date;
 }
 
 function render() {
   const tb = document.getElementById('rows');
   tb.innerHTML = '';
-  monthEntries().forEach(e => {
+  rangeEntries().forEach(e => {
     const tr = document.createElement('tr');
     tr.innerHTML = `
       <td>${e.date}</td>
@@ -386,25 +409,253 @@ function render() {
   });
 }
 
+// ===== Generator plików .xlsx (bez bibliotek, działa offline) =====
+const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+const DAYS_PL = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
+
+function xmlEsc(s) {
+  return String(s)
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+let _crcTable = null;
+function crc32(bytes) {
+  if (!_crcTable) {
+    _crcTable = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) {
+      let c = n;
+      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      _crcTable[n] = c >>> 0;
+    }
+  }
+  let crc = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) crc = _crcTable[(crc ^ bytes[i]) & 0xFF] ^ (crc >>> 8);
+  return (crc ^ 0xFFFFFFFF) >>> 0;
+}
+
+// Prosty ZIP (bez kompresji) – wystarczający dla .xlsx
+function zipStore(files) {
+  const enc = new TextEncoder();
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const parts = [], central = [];
+  let offset = 0;
+
+  files.forEach(f => {
+    const name = enc.encode(f.name);
+    const data = enc.encode(f.content);
+    const crc = crc32(data);
+
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true);
+    lh.setUint16(4, 20, true);
+    lh.setUint16(6, 0x0800, true);
+    lh.setUint16(8, 0, true);
+    lh.setUint16(10, dosTime, true);
+    lh.setUint16(12, dosDate, true);
+    lh.setUint32(14, crc, true);
+    lh.setUint32(18, data.length, true);
+    lh.setUint32(22, data.length, true);
+    lh.setUint16(26, name.length, true);
+    lh.setUint16(28, 0, true);
+    parts.push(new Uint8Array(lh.buffer), name, data);
+
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true);
+    ch.setUint16(4, 20, true);
+    ch.setUint16(6, 20, true);
+    ch.setUint16(8, 0x0800, true);
+    ch.setUint16(10, 0, true);
+    ch.setUint16(12, dosTime, true);
+    ch.setUint16(14, dosDate, true);
+    ch.setUint32(16, crc, true);
+    ch.setUint32(20, data.length, true);
+    ch.setUint32(24, data.length, true);
+    ch.setUint16(28, name.length, true);
+    ch.setUint32(42, offset, true);
+    central.push(new Uint8Array(ch.buffer), name);
+
+    offset += 30 + name.length + data.length;
+  });
+
+  const cdSize = central.reduce((s, p) => s + p.length, 0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true);
+  end.setUint16(8, files.length, true);
+  end.setUint16(10, files.length, true);
+  end.setUint32(12, cdSize, true);
+  end.setUint32(16, offset, true);
+
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], { type: XLSX_MIME });
+}
+
+function buildXlsx(rows, fromIso, toIso) {
+  const SHEET = 'Załadunki';
+  const fmtPl = iso => { const [y, m, d] = iso.split('-'); return d + '.' + m + '.' + y; };
+  const isoOk = s => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+  const timeOk = s => /^\d{1,2}:\d{2}$/.test(s || '');
+  const kind = t => /^zał/i.test(t || '') ? 'load' : /^roz/i.test(t || '') ? 'unload' : 'other';
+
+  const nLoad = rows.filter(r => kind(r.type) === 'load').length;
+  const nUnload = rows.filter(r => kind(r.type) === 'unload').length;
+
+  const str = (ref, style, text) =>
+    `<c r="${ref}" s="${style}" t="inlineStr"><is><t xml:space="preserve">${xmlEsc(text)}</t></is></c>`;
+  const num = (ref, style, v) => `<c r="${ref}" s="${style}"><v>${v}</v></c>`;
+
+  // Style: 1 tytuł, 2 podtytuł, 3 nagłówek, 4 data, 5 tekst środek, 6 godzina,
+  //        7 tekst lewo, 8 załadunek, 9 rozładunek
+  const HEADER_ROW = 4;
+  let sheetRows = '';
+  sheetRows += `<row r="1" ht="26" customHeight="1">${str('A1', 1, 'Załadunki i rozładunki')}</row>`;
+  const sub = `Zakres dat: ${isoOk(fromIso) ? fmtPl(fromIso) : '—'} – ${isoOk(toIso) ? fmtPl(toIso) : '—'}   |   ` +
+    `Wpisów: ${rows.length} (załadunki: ${nLoad}, rozładunki: ${nUnload})`;
+  sheetRows += `<row r="2" ht="18" customHeight="1">${str('A2', 2, sub)}</row>`;
+
+  const heads = ['Data', 'Dzień tygodnia', 'Godzina', 'Kraj', 'Typ'];
+  sheetRows += `<row r="${HEADER_ROW}" ht="24" customHeight="1">` +
+    heads.map((h, i) => str('ABCDE'[i] + HEADER_ROW, 3, h)).join('') + '</row>';
+
+  let maxCountry = 4;
+  rows.forEach((e, i) => {
+    const r = HEADER_ROW + 1 + i;
+    const country = e.country || '';
+    maxCountry = Math.max(maxCountry, country.length);
+
+    let dateCell, dayCell;
+    if (isoOk(e.date)) {
+      const [y, m, d] = e.date.split('-').map(Number);
+      const ms = Date.UTC(y, m - 1, d);
+      dateCell = num('A' + r, 4, Math.round(ms / 86400000) + 25569);
+      dayCell = str('B' + r, 5, DAYS_PL[new Date(ms).getUTCDay()]);
+    } else {
+      dateCell = str('A' + r, 5, e.date || '');
+      dayCell = str('B' + r, 5, '');
+    }
+
+    let timeCell;
+    if (timeOk(e.time)) {
+      const [h, mi] = e.time.split(':').map(Number);
+      timeCell = num('C' + r, 6, (h * 60 + mi) / 1440);
+    } else {
+      timeCell = str('C' + r, 5, e.time || '');
+    }
+
+    const k = kind(e.type);
+    const typeStyle = k === 'load' ? 8 : k === 'unload' ? 9 : 5;
+
+    sheetRows += `<row r="${r}" ht="20" customHeight="1">` +
+      dateCell + dayCell + timeCell + str('D' + r, 7, country) + str('E' + r, typeStyle, e.type || '') +
+      '</row>';
+  });
+
+  const lastRow = HEADER_ROW + rows.length;
+  const colW = [13, 17, 10, Math.min(40, Math.max(16, maxCountry + 4)), 16];
+
+  const sheetXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>
+<dimension ref="A1:E${lastRow}"/>
+<sheetViews><sheetView tabSelected="1" showGridLines="0" workbookViewId="0">
+<pane ySplit="${HEADER_ROW}" topLeftCell="A${HEADER_ROW + 1}" activePane="bottomLeft" state="frozen"/>
+<selection pane="bottomLeft" activeCell="A${HEADER_ROW + 1}" sqref="A${HEADER_ROW + 1}"/>
+</sheetView></sheetViews>
+<sheetFormatPr defaultRowHeight="18"/>
+<cols>${colW.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join('')}</cols>
+<sheetData>${sheetRows}</sheetData>
+<autoFilter ref="A${HEADER_ROW}:E${lastRow}"/>
+<mergeCells count="2"><mergeCell ref="A1:E1"/><mergeCell ref="A2:E2"/></mergeCells>
+<pageMargins left="0.5" right="0.5" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>
+<pageSetup paperSize="9" orientation="portrait" fitToWidth="1" fitToHeight="0"/>
+</worksheet>`;
+
+  const border = '<border><left style="thin"><color rgb="FFBFBFBF"/></left><right style="thin"><color rgb="FFBFBFBF"/></right>' +
+    '<top style="thin"><color rgb="FFBFBFBF"/></top><bottom style="thin"><color rgb="FFBFBFBF"/></bottom><diagonal/></border>';
+
+  const stylesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">
+<numFmts count="2"><numFmt numFmtId="164" formatCode="dd\\.mm\\.yyyy"/><numFmt numFmtId="165" formatCode="hh:mm"/></numFmts>
+<fonts count="6">
+<font><sz val="11"/><name val="Calibri"/><family val="2"/></font>
+<font><b/><sz val="16"/><color rgb="FF1F4E78"/><name val="Calibri"/><family val="2"/></font>
+<font><i/><sz val="10"/><color rgb="FF595959"/><name val="Calibri"/><family val="2"/></font>
+<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/><family val="2"/></font>
+<font><b/><sz val="11"/><color rgb="FF375623"/><name val="Calibri"/><family val="2"/></font>
+<font><b/><sz val="11"/><color rgb="FF843C0C"/><name val="Calibri"/><family val="2"/></font>
+</fonts>
+<fills count="5">
+<fill><patternFill patternType="none"/></fill>
+<fill><patternFill patternType="gray125"/></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FF1F4E78"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFE2F0D9"/><bgColor indexed="64"/></patternFill></fill>
+<fill><patternFill patternType="solid"><fgColor rgb="FFFCE4D6"/><bgColor indexed="64"/></patternFill></fill>
+</fills>
+<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>${border}</borders>
+<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>
+<cellXfs count="10">
+<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>
+<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment vertical="center"/></xf>
+<xf numFmtId="0" fontId="2" fillId="0" borderId="0" xfId="0" applyFont="1"><alignment vertical="center"/></xf>
+<xf numFmtId="0" fontId="3" fillId="2" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="165" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" indent="1"/></xf>
+<xf numFmtId="0" fontId="4" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+<xf numFmtId="0" fontId="5" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>
+</cellXfs>
+<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>
+</styleSheet>`;
+
+  const workbookXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
+<bookViews><workbookView/></bookViews>
+<sheets><sheet name="${SHEET}" sheetId="1" r:id="rId1"/></sheets>
+<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">'${SHEET}'!$A$${HEADER_ROW}:$E$${lastRow}</definedName></definedNames>
+</workbook>`;
+
+  return zipStore([
+    { name: '[Content_Types].xml', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+<Default Extension="xml" ContentType="application/xml"/>
+<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
+<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>
+</Types>` },
+    { name: '_rels/.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
+</Relationships>` },
+    { name: 'xl/workbook.xml', content: workbookXml },
+    { name: 'xl/_rels/workbook.xml.rels', content: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
+<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
+</Relationships>` },
+    { name: 'xl/styles.xml', content: stylesXml },
+    { name: 'xl/worksheets/sheet1.xml', content: sheetXml }
+  ]);
+}
+// ===== Koniec generatora .xlsx =====
+
 function exportExcel() {
-  const rows = monthEntries();
+  const rows = rangeEntries();
   if (!rows.length) {
-    alert('Brak wpisów w tym miesiącu.');
+    alert('Brak wpisów w wybranym zakresie dat.');
     return;
   }
 
-  let csv = 'Data;Godzina;Kraj;Typ\n';
-  rows.forEach(e => {
-    const country = (e.country || '').replace(/"/g, '""');
-    csv += [e.date, e.time, `"${country}"`, e.type].join(';') + '\n';
-  });
-
-  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
-  const name = 'zaladunki-' + document.getElementById('month').value + '.csv';
+  const from = document.getElementById('dateFrom').value;
+  const to = document.getElementById('dateTo').value;
+  const blob = buildXlsx(rows, from, to);
+  const name = 'zaladunki-' + from + '_' + to + '.xlsx';
 
   // Próba Web Share (lepsze na telefonach)
   try {
-    const file = new File([blob], name, { type: 'text/csv' });
+    const file = new File([blob], name, { type: XLSX_MIME });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       navigator.share({
         files: [file],
@@ -431,9 +682,11 @@ function downloadBlob(blob, name) {
 
 // Start
 (function init() {
-  const monthInput = document.getElementById('month');
   const now = new Date();
-  monthInput.value = now.getFullYear() + '-' + pad(now.getMonth() + 1);
+  const y = now.getFullYear(), m = now.getMonth();
+  const last = new Date(y, m + 1, 0).getDate();
+  document.getElementById('dateFrom').value = y + '-' + pad(m + 1) + '-01';
+  document.getElementById('dateTo').value = y + '-' + pad(m + 1) + '-' + pad(last);
   render();
 })();
 </script>
