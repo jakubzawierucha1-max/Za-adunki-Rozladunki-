@@ -4,6 +4,10 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#5856d6">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="apple-mobile-web-app-title" content="Załadunki">
 <title>Załadunki i rozładunki</title>
 <style>
@@ -172,7 +176,7 @@
 
   <button class="manual-btn" onclick="openForm()">+ Dodaj ręcznie</button>
 
-  <div id="status">Gotowe. Wersja 5.</div>
+  <div id="status">Gotowe. Wersja 6.</div>
 
   <div class="toolbar">
     <label class="range" style="flex-basis:100%">Nazwisko i imię kierowcy
@@ -275,13 +279,24 @@ async function addEntry(type) {
   };
 
   setStatus('Pobieram lokalizację...');
+  let pos = null;
   try {
-    const pos = await getPosition();
-    entry.country = await getCountry(pos.coords.latitude, pos.coords.longitude) || 'brak';
-    setStatus('Zapisano: ' + type + ', ' + entry.country);
+    pos = await getPosition();
   } catch (e) {
     entry.country = 'brak';
-    setStatus('Zapisano bez kraju (brak GPS lub internetu). Możesz edytować ręcznie.');
+    setStatus('Zapisano bez kraju (brak GPS). Możesz edytować ręcznie.');
+  }
+  if (pos) {
+    try {
+      entry.country = await getCountry(pos.coords.latitude, pos.coords.longitude) || 'brak';
+      setStatus('Zapisano: ' + type + ', ' + entry.country);
+    } catch (e) {
+      // brak internetu: zapamiętaj współrzędne, kraj zostanie dopisany później
+      entry.lat = pos.coords.latitude;
+      entry.lon = pos.coords.longitude;
+      entry.country = '';
+      setStatus('Zapisano: ' + type + '. Kraj zostanie dopisany, gdy wróci internet.');
+    }
   }
 
   const d = load();
@@ -289,6 +304,7 @@ async function addEntry(type) {
   save(d);
   ensureInRange(entry.date);
   render();
+  resolvePending();
 }
 
 function openForm(id = null) {
@@ -329,7 +345,8 @@ function closeForm() {
 function saveForm() {
   const date = document.getElementById('fDate').value;
   const time = document.getElementById('fTime').value;
-  const country = document.getElementById('fCountry').value.trim() || 'brak';
+  const rawCountry = document.getElementById('fCountry').value.trim();
+  const country = rawCountry || 'brak';
   const type = document.getElementById('fType').value;
 
   if (!date || !time) {
@@ -345,7 +362,13 @@ function saveForm() {
     if (e) {
       e.date = date;
       e.time = time;
-      e.country = country;
+      if (e.lat != null && !rawCountry) {
+        // wpis czeka na kraj z GPS – zostaw
+      } else {
+        e.country = country;
+        delete e.lat;
+        delete e.lon;
+      }
       e.type = type;
     }
     setStatus('Zaktualizowano wpis');
@@ -405,7 +428,7 @@ function render() {
     tr.innerHTML = `
       <td>${e.date}</td>
       <td>${e.time}</td>
-      <td>${e.country}</td>
+      <td>${e.country || (e.lat != null ? '⏳ ustalam…' : '')}</td>
       <td>${e.type}</td>
       <td class="actions">
         <button class="edit-btn" onclick="openForm(${e.id})" title="Edytuj">✎</button>
@@ -713,6 +736,46 @@ function downloadBlob(blob, name) {
 }
 
 // Start
+let resolving = false;
+async function resolvePending() {
+  if (resolving || !navigator.onLine) return;
+  const todo = load().filter(e => !e.country && e.lat != null);
+  if (!todo.length) return;
+  resolving = true;
+  const found = {};
+  try {
+    for (const e of todo) {
+      try {
+        const c = await getCountry(e.lat, e.lon);
+        if (c) found[e.id] = c;
+      } catch (err) { break; }
+    }
+  } finally {
+    resolving = false;
+  }
+  const ids = Object.keys(found);
+  if (!ids.length) return;
+  // wczytaj świeże dane, żeby nie nadpisać zmian zrobionych w międzyczasie
+  const d = load();
+  d.forEach(e => {
+    if (!e.country && found[e.id]) {
+      e.country = found[e.id];
+      delete e.lat;
+      delete e.lon;
+    }
+  });
+  save(d);
+  render();
+  setStatus('Dopisano kraj do ' + ids.length + (ids.length === 1 ? ' wpisu' : ' wpisów'));
+}
+window.addEventListener('online', resolvePending);
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+
 const DRIVER_KEY = 'zaladunki_kierowca';
 function saveDriver() {
   localStorage.setItem(DRIVER_KEY, document.getElementById('driver').value);
@@ -726,6 +789,7 @@ function saveDriver() {
   document.getElementById('dateFrom').value = y + '-' + pad(m + 1) + '-01';
   document.getElementById('dateTo').value = y + '-' + pad(m + 1) + '-' + pad(last);
   render();
+  resolvePending();
 })();
 </script>
 </body>
