@@ -121,4 +121,94 @@ function addEntry(type) {
     return getCountry(pos.coords.latitude, pos.coords.longitude);
   }).then(function (country) {
     entry.country = country || 'brak';
-    finish('Zapisano: ' + type + ', ' + ent
+       finish('Zapisano: ' + type + ', ' + entry.country);
+  }).catch(function (err) {
+    entry.country = 'brak';
+    var why = (err && err.code === 1) ? 'brak zgody na lokalizację' :
+              (err && err.message) ? err.message : 'nieznany błąd';
+    finish('Zapisano bez kraju (' + why + '). Dotknij pola Kraj w tabeli, żeby poprawić.');
+  });
+}
+
+function del(id) {
+  if (!confirm('Usunąć wpis?')) return;
+  saveData(loadData().filter(function (e) { return e.id !== id; }));
+  render();
+}
+
+function editCountry(id) {
+  var d = loadData();
+  var e = d.filter(function (x) { return x.id === id; })[0];
+  if (!e) return;
+  var v = prompt('Kraj:', e.country);
+  if (v !== null) { e.country = v; saveData(d); render(); }
+}
+
+function monthEntries() {
+  var m = document.getElementById('month').value || currentMonthStr();
+  return loadData().filter(function (e) { return e.date.indexOf(m) === 0; })
+                   .sort(function (a, b) { return a.id - b.id; });
+}
+
+function render() {
+  var tb = document.getElementById('rows');
+  tb.innerHTML = '';
+  monthEntries().forEach(function (e) {
+    var tr = document.createElement('tr');
+    var cells = [e.date, e.time, e.country, e.type];
+    cells.forEach(function (c, i) {
+      var td = document.createElement('td');
+      td.textContent = c;
+      if (i === 2) td.onclick = function () { editCountry(e.id); };
+      tr.appendChild(td);
+    });
+    var tdDel = document.createElement('td');
+    var b = document.createElement('button');
+    b.textContent = '✕';
+    b.onclick = function () { del(e.id); };
+    tdDel.appendChild(b);
+    tr.appendChild(tdDel);
+    tb.appendChild(tr);
+  });
+}
+
+function exportExcel() {
+  var rows = monthEntries();
+  if (!rows.length) { alert('Brak wpisów w tym miesiącu.'); return; }
+  var t = '<html><head><meta charset="UTF-8"></head><body><table border="1">' +
+          '<tr><th>Data</th><th>Godzina</th><th>Kraj</th><th>Typ</th></tr>';
+  rows.forEach(function (e) {
+    t += '<tr><td>' + e.date + '</td><td>' + e.time + '</td><td>' + e.country + '</td><td>' + e.type + '</td></tr>';
+  });
+  t += '</table></body></html>';
+  var name = 'zaladunki-' + document.getElementById('month').value + '.xls';
+  var blob = new Blob(['\ufeff' + t], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  try {
+    var file = new File([blob], name, { type: blob.type });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: 'Załadunki' }).catch(function () {});
+      return;
+    }
+  } catch (e) {}
+  var a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+window.onerror = function (msg) { setStatus('Błąd: ' + msg); };
+
+try {
+  fillMonths();
+  document.getElementById('btnLoad').addEventListener('click', function () { addEntry('Załadunek'); });
+  document.getElementById('btnUnload').addEventListener('click', function () { addEntry('Rozładunek'); });
+  document.getElementById('btnExport').addEventListener('click', exportExcel);
+  render();
+} catch (e) {
+  setStatus('Błąd startu: ' + e.message);
+}
+</script>
+</body>
+</html>
