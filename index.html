@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Załadunki">
+<title>Załadunki i rozładunki</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: -apple-system, system-ui, sans-serif; margin: 0; padding: 16px; background: #f2f2f7; color: #111; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  .buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+  .btn { border: 0; border-radius: 16px; padding: 28px 8px; font-size: 20px; font-weight: 700; color: #fff; }
+  .load { background: #1e8e3e; }
+  .unload { background: #d9480f; }
+  .btn:active { opacity: .7; }
+  #status { min-height: 22px; font-size: 14px; color: #555; margin-bottom: 12px; }
+  .toolbar { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
+  input[type=month] { flex: 1; padding: 10px; font-size: 16px; border-radius: 10px; border: 1px solid #ccc; }
+  .small { border: 0; border-radius: 10px; padding: 11px 14px; font-size: 16px; background: #0a58ca; color: #fff; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 12px; overflow: hidden; font-size: 15px; }
+  th, td { padding: 10px 6px; text-align: left; border-bottom: 1px solid #eee; }
+  th { background: #e5e5ea; }
+  td button { border: 0; background: none; color: #c00; font-size: 18px; }
+</style>
+</head>
+<body>
+  <h1>Załadunki i rozładunki</h1>
+  <div class="buttons">
+    <button class="btn load" onclick="addEntry('Załadunek')">Załadunek</button>
+    <button class="btn unload" onclick="addEntry('Rozładunek')">Rozładunek</button>
+  </div>
+  <div id="status"></div>
+  <div class="toolbar">
+    <input type="month" id="month" onchange="render()">
+    <button class="small" onclick="exportExcel()">Eksport do Excela</button>
+  </div>
+  <table>
+    <thead><tr><th>Data</th><th>Godzina</th><th>Kraj</th><th>Typ</th><th></th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+<script>
+const KEY = 'zaladunki_v1';
+const load = () => JSON.parse(localStorage.getItem(KEY) || '[]');
+const save = (d) => localStorage.setItem(KEY, JSON.stringify(d));
+const pad = (n) => String(n).padStart(2, '0');
+const setStatus = (t) => document.getElementById('status').textContent = t;
+
+function getPosition() {
+  return new Promise((resolve, reject) => {
+    if (!navigator.geolocation) return reject(new Error('Brak GPS'));
+    navigator.geolocation.getCurrentPosition(resolve, reject,
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 });
+  });
+}
+
+async function getCountry(lat, lon) {
+  const url = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + lat +
+              '&longitude=' + lon + '&localityLanguage=pl';
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('Błąd geokodowania');
+  const j = await r.json();
+  return j.countryName || '';
+}
+
+async function addEntry(type) {
+  const now = new Date();
+  const entry = {
+    id: now.getTime(),
+    date: now.getFullYear() + '-' + pad(now.getMonth() + 1) + '-' + pad(now.getDate()),
+    time: pad(now.getHours()) + ':' + pad(now.getMinutes()),
+    country: '',
+    type: type
+  };
+  setStatus('Pobieram lokalizację...');
+  try {
+    const pos = await getPosition();
+    entry.country = await getCountry(pos.coords.latitude, pos.coords.longitude);
+    setStatus('Zapisano: ' + type + ', ' + entry.country);
+  } catch (e) {
+    entry.country = 'brak';
+    setStatus('Zapisano bez kraju (brak GPS lub internetu). Możesz poprawić ręcznie.');
+  }
+  const d = load(); d.push(entry); save(d);
+  document.getElementById('month').value = entry.date.slice(0, 7);
+  render();
+}
+
+function del(id) {
+  if (!confirm('Usunąć wpis?')) return;
+  save(load().filter(e => e.id !== id));
+  render();
+}
+
+function editCountry(id) {
+  const d = load(); const e = d.find(x => x.id === id);
+  const v = prompt('Kraj:', e.country);
+  if (v !== null) { e.country = v; save(d); render(); }
+}
+
+function monthEntries() {
+  const m = document.getElementById('month').value;
+  return load().filter(e => e.date.startsWith(m)).sort((a, b) => a.id - b.id);
+}
+
+function render() {
+  const tb = document.getElementById('rows');
+  tb.innerHTML = '';
+  monthEntries().forEach(e => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = '<td>' + e.date + '</td><td>' + e.time + '</td><td onclick="editCountry(' + e.id + ')">' +
+      e.country + '</td><td>' + e.type + '</td><td><button onclick="del(' + e.id + ')">✕</button></td>';
+    tb.appendChild(tr);
+  });
+}
+
+function exportExcel() {
+  const rows = monthEntries();
+  if (!rows.length) { alert('Brak wpisów w tym miesiącu.'); return; }
+  let t = '<html><head><meta charset="UTF-8"></head><body><table border="1">' +
+          '<tr><th>Data</th><th>Godzina</th><th>Kraj</th><th>Typ</th></tr>';
+  rows.forEach(e => {
+    t += '<tr><td>' + e.date + '</td><td>' + e.time + '</td><td>' + e.country + '</td><td>' + e.type + '</td></tr>';
+  });
+  t += '</table></body></html>';
+  const blob = new Blob(['\ufeff' + t], { type: 'application/vnd.ms-excel;charset=utf-8' });
+  const file = new File([blob], 'zaladunki-' + document.getElementById('month').value + '.xls', { type: blob.type });
+  if (navigator.canShare && navigator.canSh
